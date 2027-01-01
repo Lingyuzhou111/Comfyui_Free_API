@@ -90,7 +90,9 @@ class ModelScopeImageWeb:
             model_options = ['qwen']  # 默认选项
 
         # 比例选项
-        ratios = config.get('ratios', ['1:1', '1:2', '3:4', '4:3', '16:9', '9:16'])
+        ratios = list(config.get('ratios', ['1:1', '1:2', '3:4', '4:3', '16:9', '9:16']))
+        if 'custom' not in ratios:
+            ratios.append('custom')
 
         # Lora选项（改为从独立的 lora_map.json 读取）
         try:
@@ -116,6 +118,8 @@ class ModelScopeImageWeb:
                 "num_images": (["1", "2", "4"], {"default": "1"}),
                 "inference_steps": ("INT", {"default": 30, "min": 4, "max": 50, "step": 1}),
                 "cfg_scale": ("FLOAT", {"default": 4.0, "min": 1.5, "max": 20.0, "step": 0.1}),
+                "custom_width": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 8}),
+                "custom_height": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 8}),
                 "lora_name_1": (lora_options, {"default": "none"}),
                 "lora_weight_1": ("FLOAT", {"default": 1.0, "min": 0.1, "max": 2.0, "step": 0.01}),
                 "lora_name_2": (lora_options, {"default": "none"}),
@@ -132,7 +136,7 @@ class ModelScopeImageWeb:
     FUNCTION = "generate"
     CATEGORY = "🦉FreeAPI/ModelScope"
 
-    def generate(self, prompt, model, ratio, image1=None, image2=None, image3=None, image4=None, lora_name_1="none", lora_weight_1=1.0, lora_name_2="none", lora_weight_2=1.0, lora_name_3="none", lora_weight_3=1.0, lora_name_4="none", lora_weight_4=1.0, inference_steps=30, cfg_scale=4.0, num_images="1"):
+    def generate(self, prompt, model, ratio, image1=None, image2=None, image3=None, image4=None, lora_name_1="none", lora_weight_1=1.0, lora_name_2="none", lora_weight_2=1.0, lora_name_3="none", lora_weight_3=1.0, lora_name_4="none", lora_weight_4=1.0, inference_steps=30, cfg_scale=4.0, num_images="1", custom_width=0, custom_height=0):
         """
         主生成方法：
         调用ModelScope Image API进行文本到图像生成或图像到图像生成。
@@ -301,7 +305,7 @@ class ModelScopeImageWeb:
                     print(f"[魔搭生图网页版] 使用专业模式提交任务（包含Lora配置）")
                 else:
                     print(f"[魔搭生图网页版] 使用专业模式提交{mode_type}任务")
-                task_id = self._submit_task_professional(final_prompt, model_info, ratio, lora_list, ref_image_urls, ref_image_ids, inference_steps, num_images, cfg_scale)
+                task_id = self._submit_task_professional(final_prompt, model_info, ratio, lora_list, ref_image_urls, ref_image_ids, inference_steps, num_images, cfg_scale, custom_width=custom_width, custom_height=custom_height)
             else:
                 # 无 checkpointModelVersionId 时回退到快速模式
                 mode_type = "图生图" if is_img2img else "文生图"
@@ -365,7 +369,7 @@ class ModelScopeImageWeb:
             print(f"[魔搭生图网页版] 生成失败: {str(e)}")
             raise RuntimeError(f"图片生成失败: {str(e)}")
 
-    def _submit_task_professional(self, prompt, model_info, ratio, lora_list=None, ref_image_urls=None, ref_image_ids=None, inference_steps=30, num_images="1", cfg_scale=4.0):
+    def _submit_task_professional(self, prompt, model_info, ratio, lora_list=None, ref_image_urls=None, ref_image_ids=None, inference_steps=30, num_images="1", cfg_scale=4.0, custom_width=0, custom_height=0):
         """
         专业模式提交任务（支持Lora配置和高级参数，支持多张参考图）
         Args:
@@ -391,7 +395,7 @@ class ModelScopeImageWeb:
                 url = f"{self.api_base_url}/task/submit"
 
                 # 解析比例获取宽高
-                width, height = self._parse_ratio_to_size(ratio)
+                width, height = self._parse_ratio_to_size(ratio, custom_width, custom_height)
 
                 # 构建lora参数列表
                 lora_args = []
@@ -751,7 +755,7 @@ class ModelScopeImageWeb:
         print(f"[魔搭生图网页版] 最终tensor batch: 形状={batch.shape}, dtype={batch.dtype}")
         return batch
 
-    def _parse_ratio_to_size(self, ratio):
+    def _parse_ratio_to_size(self, ratio, custom_width=0, custom_height=0):
         """
         将比例转换为宽高
         Args:
@@ -760,6 +764,10 @@ class ModelScopeImageWeb:
             tuple: (width, height)
         """
         try:
+            if custom_width and custom_height and int(custom_width) > 0 and int(custom_height) > 0:
+                width, height = int(custom_width), int(custom_height)
+                print(f"[魔搭生图网页版] 使用自定义分辨率: {width}x{height}")
+                return width, height
             # 从配置中直接获取分辨率
             if ratio in self.ratio_map:
                 size_info = self.ratio_map[ratio]
