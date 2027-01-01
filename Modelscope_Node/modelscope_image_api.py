@@ -77,7 +77,7 @@ class ModelscopeImageAPI:
         lora_options = ["none"] + list(lora_map.keys())
         
         # 定义支持的宽高比选项
-        ratio_options = ["1:1", "2:3", "3:4", "4:3", "3:2", "9:16", "16:9", "21:9"]
+        ratio_options = ["1:1", "2:3", "3:4", "4:3", "3:2", "9:16", "16:9", "21:9", "custom"]
         
         # 定义分辨率选项
         resolution_options = ["1k", "1.5k"]
@@ -90,6 +90,8 @@ class ModelscopeImageAPI:
                 "resolution": (resolution_options, {"default": "1k", "tooltip": "输出图像分辨率（1k或1.5k）"}),
             },
             "optional": {
+                "custom_width": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 8, "tooltip": "自定义输出宽度（>0 且与 custom_height 同时设置时生效）"}),
+                "custom_height": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 8, "tooltip": "自定义输出高度（>0 且与 custom_width 同时设置时生效）"}),
                 "seed": ("INT", {"default": cls.DEFAULT_CONFIG["default_seed"], "min": -1, "max": 2147483647, "step": 1, "tooltip": "随机种子，-1为随机生成，相同种子可产生相似结果"}),
                 "steps": ("INT", {"default": cls.DEFAULT_CONFIG["default_steps"], "min": 1, "max": 100, "step": 1, "tooltip": "推理步数，影响生成质量和速度"}),
                 "guidance": ("FLOAT", {"default": cls.DEFAULT_CONFIG["default_guidance"], "min": 1.0, "max": 20.0, "step": 0.1, "tooltip": "引导系数，控制提示词对生成结果的影响程度"}),
@@ -108,10 +110,18 @@ class ModelscopeImageAPI:
     FUNCTION = "generate_image"
     CATEGORY = "🦉FreeAPI/ModelScope"
     
+    def _resolve_size(self, ratio, resolution, custom_width=0, custom_height=0):
+        if custom_width and custom_height and int(custom_width) > 0 and int(custom_height) > 0:
+            return int(custom_width), int(custom_height)
+        size_config = self.DEFAULT_CONFIG.get(f"{resolution}_ratios", self.DEFAULT_CONFIG["1k_ratios"])
+        resolved_ratio = ratio if ratio in size_config else "1:1"
+        return size_config[resolved_ratio]["width"], size_config[resolved_ratio]["height"]
+
     def generate_image(self, model, prompt, ratio, resolution, seed=None, steps=None, guidance=None,
                         lora_name_1="none", lora_weight_1=1.0,
                         lora_name_2="none", lora_weight_2=1.0,
-                        lora_name_3="none", lora_weight_3=1.0):
+                        lora_name_3="none", lora_weight_3=1.0,
+                        custom_width=0, custom_height=0):
         """
         主生成方法：
         1. 构造Modelscope API请求，包含所有必要参数
@@ -144,12 +154,8 @@ class ModelscopeImageAPI:
             default_image = torch.zeros((1, 1024, 1024, 3), dtype=torch.float32)
             return (default_image, error_info)
         
-        # 获取尺寸配置
-        size_config = self.DEFAULT_CONFIG.get(f"{resolution}_ratios", self.DEFAULT_CONFIG["1k_ratios"])
-        if ratio not in size_config:
-            ratio = "1:1"  # 默认回退到1:1
-        width = size_config[ratio]["width"]
-        height = size_config[ratio]["height"]
+        # 获取尺寸配置（优先使用有效的自定义宽高）
+        width, height = self._resolve_size(ratio, resolution, custom_width, custom_height)
         # 魔搭API使用 size 参数（如 "1024x1024"），而不是分开的 width/height
         size_str = f"{width}x{height}"
         
